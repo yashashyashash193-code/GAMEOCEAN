@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Three.js r128 GLB Asset Validator - Turtle Trash Dash</title>
+<style>
+  html, body { margin: 0; background: #041828; color: #dff2ff; font-family: system-ui, sans-serif; }
+  #bar { padding: 10px 16px; background: #072238; border-bottom: 1px solid #164468; display: flex; gap: 16px; align-items: center; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; padding: 14px; }
+  .card { background: #061c30; border: 1px solid #153c5e; border-radius: 10px; overflow: hidden; }
+  .card canvas { width: 100%; height: 180px; display: block; }
+  .meta { padding: 8px 10px; font-size: 12px; }
+  .ok { color: #78eb96; font-weight: 700; }
+  .err { color: #ff7a66; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <strong>Three.js r128 GLTFLoader Check</strong>
+  <span id="summary">Loading...</span>
+</div>
+<div id="grid"></div>
+<script src="lib/three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script>
+const FILES = [
+  'turtle.glb', 'angler.glb',
+  'jelly_blue.glb', 'jelly_pink.glb',
+  'orb_shield.glb', 'orb_surge.glb', 'orb_cleanup.glb', 'orb_magnet.glb',
+  'orb_whale.glb', 'orb_eel.glb', 'orb_shark.glb',
+  'bag_white.glb', 'bag_black.glb', 'bag_blue.glb',
+  'bottle_red.glb', 'bottle_blue.glb', 'bottle_yellow.glb',
+  'can_red.glb', 'can_green.glb', 'can_blue.glb', 'can_orange.glb',
+  'net.glb', 'ring.glb',
+  'pillar_reef.glb', 'pillar_kelp.glb', 'pillar_open.glb', 'pillar_cave.glb',
+  'pillar_twilight.glb', 'pillar_tunnel.glb', 'pillar_wreck.glb', 'pillar_abyss.glb',
+  'crystal_cluster.glb', 'lava_vent.glb', 'coral_branch.glb',
+  'kelp_strand.glb', 'wreck_rib.glb', 'rock_stalactite.glb',
+  'cup_plastic.glb', 'tire.glb', 'barrel_toxic.glb', 'foam_box.glb',
+  'mask_medical.glb', 'straw_bundle.glb', 'jug_detergent.glb', 'buoy_broken.glb',
+  'jelly_amber.glb', 'seagrass_clump.glb', 'shark_ally.glb',
+  'anchor_rust.glb', 'brain_coral.glb', 'tube_sponge.glb', 'hydrothermal_smoker.glb'
+];
+
+const grid = document.getElementById('grid');
+const summary = document.getElementById('summary');
+const loader = new THREE.GLTFLoader();
+
+let loaded = 0, failed = 0;
+window.__r128Report = { loaded: [], errors: [] };
+
+// Shared WebGL renderer + render target / scissor or per-card canvas?
+// Use one shared WebGLRenderer drawing onto an offscreen canvas copied to card 2D canvases to avoid WebGL context limits!
+const offRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+offRenderer.setSize(280, 220);
+offRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+offRenderer.toneMappingExposure = 1.15;
+
+function renderModelToCanvas(file, model, destCanvas) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x061a2e);
+  scene.fog = new THREE.FogExp2(0x061a2e, 0.018);
+
+  const amb = new THREE.AmbientLight(0x3a7090, 0.9);
+  const dir = new THREE.DirectionalLight(0xaeeeff, 1.35);
+  dir.position.set(4, 14, 6);
+  const pt = new THREE.PointLight(0x88ddff, 1.5, 16);
+  scene.add(amb, dir, pt);
+
+  const box = new THREE.Box3().setFromObject(model);
+  const sz = box.getSize(new THREE.Vector3());
+  const diag = sz.length() || 1;
+  const ctr = box.getCenter(new THREE.Vector3());
+  model.position.sub(ctr);
+  scene.add(model);
+
+  const cam = new THREE.PerspectiveCamera(48, 280 / 220, 0.1, 150);
+  const dist = diag * 1.15;
+  // Behind (+Z in glTF) and above (+Y), slight side offset (~25 deg down)
+  cam.position.set(dist * 0.28, dist * 0.44, dist * 0.92);
+  cam.lookAt(0, 0, 0);
+  pt.position.set(-dist * 0.3, dist * 0.3, dist * 0.6);
+
+  offRenderer.render(scene, cam);
+  destCanvas.width = 280; destCanvas.height = 220;
+  destCanvas.getContext('2d').drawImage(offRenderer.domElement, 0, 0);
+  return sz;
+}
+
+async function run() {
+  for (const file of FILES) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const cv = document.createElement('canvas');
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.innerHTML = `<b>${file}</b> <span class="ok">...</span>`;
+    card.append(cv, meta);
+    grid.appendChild(card);
+
+    await new Promise(resolve => {
+      loader.load(
+        'export/' + file,
+        gltf => {
+          const sz = renderModelToCanvas(file, gltf.scene, cv);
+          loaded++;
+          window.__r128Report.loaded.push({
+            file,
+            size: [Number(sz.x.toFixed(2)), Number(sz.y.toFixed(2)), Number(sz.z.toFixed(2))]
+          });
+          meta.innerHTML = `<b>${file}</b> <span class="ok">OK</span><br>bbox: ${sz.x.toFixed(2)} x ${sz.y.toFixed(2)} x ${sz.z.toFixed(2)}`;
+          resolve();
+        },
+        undefined,
+        err => {
+          failed++;
+          window.__r128Report.errors.push({ file, error: String(err) });
+          meta.innerHTML = `<b>${file}</b> <span class="err">ERROR: ${err}</span>`;
+          resolve();
+        }
+      );
+    });
+    summary.textContent = `Loaded: ${loaded} / ${FILES.length} | Errors: ${failed}`;
+  }
+}
+run();
+</script>
+</body>
+</html>
